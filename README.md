@@ -1,2 +1,1 @@
-# https-hyunzi20117.github.io-soyeon-
-소연의방
+# https://hyunzi20117.github.io/imini
