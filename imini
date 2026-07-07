@@ -1,0 +1,833 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mini Talk</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <section class="chat-card">
+      <header class="chat-header">
+        <div>
+          <p class="eyebrow">Mini Talk</p>
+          <h1 id="roomTitle">상담방</h1>
+        </div>
+        <div class="header-actions">
+          <button id="copyLinkBtn" class="ghost-btn">초대 링크 복사</button>
+        </div>
+      </header>
+
+      <section class="room-info">
+        <span>방 코드</span>
+        <strong id="roomCode">-</strong>
+      </section>
+
+      <section id="messageList" class="message-list" aria-live="polite"></section>
+
+      <form id="messageForm" class="message-form">
+        <input id="messageInput" type="text" placeholder="메시지를 입력하세요" autocomplete="off" maxlength="500" />
+        <button type="submit">전송</button>
+      </form>
+    </section>
+  </main>
+
+  <dialog id="nicknameDialog" class="nickname-dialog">
+    <form id="nicknameForm" method="dialog">
+      <p class="eyebrow">처음 입장했어요</p>
+      <h2>채팅에서 사용할 이름을 입력해주세요</h2>
+      <input id="nicknameInput" type="text" placeholder="예: 응답자01" maxlength="40" required />
+      <button type="submit">입장하기</button>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
+
+# Mini Talk Light Template
+
+방 코드만 바꿔 여러 명에게 다른 링크를 줄 수 있는 가벼운 채팅 템플릿입니다.
+
+## 링크 예시
+
+```text
+https://YOUR_ID.github.io/YOUR_REPO/?room=tursyv46
+https://YOUR_ID.github.io/YOUR_REPO/?room=user001
+https://YOUR_ID.github.io/YOUR_REPO/?room=abc12345
+```
+
+관리자 화면:
+
+```text
+https://YOUR_ID.github.io/YOUR_REPO/admin.html
+```
+
+## 파일 구조
+
+- `index.html` 참여자 채팅 화면
+- `admin.html` 관리자 통합 대시보드
+- `style.css` 공통 디자인
+- `app.js` 참여자 기능
+- `admin.js` 관리자 기능
+- `firebase-config.js` Firebase 설정값 입력 파일
+
+## Firebase 설정 순서
+
+1. Firebase 프로젝트 생성
+2. Authentication > Sign-in method에서 `Anonymous`와 `Email/Password` 활성화
+3. Firestore Database 생성
+4. Web app 추가 후 설정값을 `firebase-config.js`에 입력
+5. Authentication에서 관리자 이메일 계정 생성
+6. 생성된 관리자 계정의 UID를 확인
+7. Firestore에 `admins/{UID}` 문서 생성
+   - 예: collection `admins`, document id `관리자 UID`, field `role: admin`
+8. 아래 Firestore Rules 적용
+
+## Firestore Rules 예시
+
+```js
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function validRoom(roomId) {
+      return roomId.matches('^[A-Za-z0-9_-]{6,32}$');
+    }
+
+    function isRoomMember(roomId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid));
+    }
+
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    match /rooms/{roomId} {
+      allow create: if signedIn() && validRoom(roomId);
+      allow get, update: if isAdmin() || isRoomMember(roomId);
+      allow list: if isAdmin();
+      allow delete: if isAdmin();
+
+      match /members/{uid} {
+        allow create, update: if signedIn()
+          && request.auth.uid == uid
+          && validRoom(roomId);
+        allow get: if isAdmin() || request.auth.uid == uid;
+        allow list: if isAdmin();
+        allow delete: if isAdmin();
+      }
+
+      match /messages/{messageId} {
+        allow create, read: if isAdmin() || isRoomMember(roomId);
+        allow update, delete: if isAdmin();
+      }
+    }
+  }
+}
+```
+
+## GitHub Pages 배포
+
+1. GitHub에 새 repository 생성
+2. 이 파일들을 업로드
+3. Settings > Pages에서 branch를 `main`, folder를 `/root`로 설정
+4. 배포된 주소 뒤에 `?room=방코드`를 붙여 사용
+
+## 운영 팁
+
+- 방 코드는 이름/전화번호 대신 랜덤 코드 사용 권장
+- 예: `r` + 날짜 + 랜덤 5자리 → `r0707a8k2q`
+- 관리자 화면은 북마크해두고 응답자별 방을 한 번에 확인
+- 개인정보나 민감한 조사 내용이 오갈 경우 사전 동의 문구를 채팅방 상단에 추가하는 것이 좋습니다.
+
+:root {
+  --bg: #f6f7fb;
+  --card: #ffffff;
+  --ink: #1d2433;
+  --muted: #6b7280;
+  --line: #e6e9f0;
+  --accent: #2f6fed;
+  --accent-soft: #e9f0ff;
+  --bubble: #f1f3f7;
+  --radius: 24px;
+  --shadow: 0 18px 45px rgba(20, 31, 56, 0.1);
+  font-family: Inter, Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(circle at top left, #eef4ff 0, transparent 34%), var(--bg);
+  color: var(--ink);
+}
+button, input { font: inherit; }
+button { cursor: pointer; border: 0; }
+.hidden { display: none !important; }
+
+.app-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.chat-card, .login-card {
+  width: min(100%, 680px);
+  height: min(86vh, 780px);
+  background: rgba(255,255,255,0.9);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255,255,255,0.8);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.login-card {
+  height: auto;
+  padding: 34px;
+  gap: 18px;
+}
+
+.chat-header {
+  padding: 22px 24px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+h1, h2, p { margin: 0; }
+h1 { font-size: 24px; letter-spacing: -0.04em; }
+h2 { font-size: 22px; letter-spacing: -0.04em; }
+.eyebrow {
+  margin-bottom: 6px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.room-info {
+  margin: 16px 24px 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+}
+.room-info strong { color: var(--accent); }
+
+.ghost-btn {
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: #f3f5f9;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.ghost-btn:hover { background: #e9edf5; }
+
+.message-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.message { max-width: 78%; }
+.message.mine { align-self: flex-end; }
+.message.theirs { align-self: flex-start; }
+.message-name {
+  margin: 0 4px 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.message.mine .message-name { text-align: right; }
+.bubble {
+  padding: 12px 15px;
+  border-radius: 18px;
+  background: var(--bubble);
+  line-height: 1.45;
+  word-break: break-word;
+}
+.message.mine .bubble {
+  background: var(--accent);
+  color: white;
+  border-bottom-right-radius: 6px;
+}
+.message.theirs .bubble { border-bottom-left-radius: 6px; }
+
+.message-form {
+  padding: 16px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 10px;
+  background: var(--card);
+}
+.message-form input, .stack-form input, .search-input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 13px 14px;
+  outline: none;
+  background: #fbfcff;
+}
+.message-form input:focus, .stack-form input:focus, .search-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(47,111,237,0.12);
+}
+.message-form button, .stack-form button, .nickname-dialog button {
+  padding: 0 20px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: white;
+  font-weight: 800;
+}
+.message-form.disabled { opacity: 0.55; }
+
+.nickname-dialog {
+  width: min(92vw, 420px);
+  border: 0;
+  border-radius: 24px;
+  padding: 0;
+  box-shadow: var(--shadow);
+}
+.nickname-dialog::backdrop { background: rgba(25, 33, 51, 0.4); }
+.nickname-dialog form {
+  padding: 28px;
+  display: grid;
+  gap: 14px;
+}
+.nickname-dialog input {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+}
+.nickname-dialog button { height: 48px; }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%) translateY(20px);
+  opacity: 0;
+  background: #111827;
+  color: white;
+  padding: 12px 16px;
+  border-radius: 999px;
+  transition: 0.2s ease;
+  pointer-events: none;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.admin-shell { min-height: 100vh; padding: 18px; }
+.admin-panel {
+  height: calc(100vh - 36px);
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) 1fr;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.room-sidebar {
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.room-sidebar header {
+  padding: 22px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.search-input { margin: 0 16px 12px; width: calc(100% - 32px); }
+.room-list {
+  overflow-y: auto;
+  padding: 8px 12px 18px;
+  display: grid;
+  gap: 8px;
+}
+.room-item {
+  width: 100%;
+  text-align: left;
+  padding: 14px;
+  border-radius: 18px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.room-item:hover, .room-item.active { background: #f3f6fc; }
+.room-item strong { display: block; margin-bottom: 4px; }
+.room-item p {
+  max-width: 220px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.badge {
+  min-width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--accent);
+  color: white;
+  font-size: 12px;
+  font-weight: 800;
+}
+.admin-chat { display: flex; flex-direction: column; min-width: 0; }
+.empty-state { display: grid; place-items: center; color: var(--muted); }
+.stack-form { display: grid; gap: 12px; }
+.stack-form button { height: 48px; }
+.hint { color: var(--muted); font-size: 13px; line-height: 1.5; }
+
+@media (max-width: 860px) {
+  .admin-panel { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 36px); }
+  .room-sidebar { border-right: 0; border-bottom: 1px solid var(--line); max-height: 42vh; }
+  .chat-card { height: calc(100vh - 32px); }
+  .chat-header { align-items: flex-start; flex-direction: column; }
+  .message { max-width: 88%; }
+}
+
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mini Talk Admin</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="admin-shell">
+    <section id="loginPanel" class="login-card">
+      <p class="eyebrow">Admin</p>
+      <h1>관리자 로그인</h1>
+      <form id="loginForm" class="stack-form">
+        <input id="emailInput" type="email" placeholder="admin@email.com" autocomplete="username" required />
+        <input id="passwordInput" type="password" placeholder="비밀번호" autocomplete="current-password" required />
+        <button type="submit">로그인</button>
+      </form>
+      <p class="hint">Firebase Authentication에서 관리자 계정을 만든 뒤 README의 보안 설정을 적용하세요.</p>
+    </section>
+
+    <section id="adminPanel" class="admin-panel hidden">
+      <aside class="room-sidebar">
+        <header>
+          <div>
+            <p class="eyebrow">Dashboard</p>
+            <h1>전체 채팅방</h1>
+          </div>
+          <button id="logoutBtn" class="ghost-btn">로그아웃</button>
+        </header>
+        <input id="roomSearch" class="search-input" type="search" placeholder="방 코드 / 이름 검색" />
+        <div id="roomList" class="room-list"></div>
+      </aside>
+
+      <section class="admin-chat">
+        <header class="chat-header">
+          <div>
+            <p class="eyebrow">Selected Room</p>
+            <h2 id="selectedRoomTitle">방을 선택해주세요</h2>
+          </div>
+        </header>
+        <section id="adminMessageList" class="message-list empty-state">
+          왼쪽에서 방을 선택하면 대화가 표시됩니다.
+        </section>
+        <form id="adminMessageForm" class="message-form disabled">
+          <input id="adminMessageInput" type="text" placeholder="관리자 답장 입력" autocomplete="off" maxlength="500" disabled />
+          <button type="submit" disabled>전송</button>
+        </form>
+      </section>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script type="module" src="./admin.js"></script>
+</body>
+</html>
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.4/firebase-app.js";
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  onAuthStateChanged,
+  signOut
+} from "https://www.gstatic.com/firebasejs/10.12.4/firebase-auth.js";
+import {
+  getFirestore,
+  collection,
+  doc,
+  getDoc,
+  addDoc,
+  updateDoc,
+  query,
+  orderBy,
+  limit,
+  onSnapshot,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.4/firebase-firestore.js";
+import { firebaseConfig, ADMIN_DISPLAY_NAME } from "./firebase-config.js";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const loginPanel = document.querySelector("#loginPanel");
+const adminPanel = document.querySelector("#adminPanel");
+const loginForm = document.querySelector("#loginForm");
+const emailInput = document.querySelector("#emailInput");
+const passwordInput = document.querySelector("#passwordInput");
+const logoutBtn = document.querySelector("#logoutBtn");
+const roomList = document.querySelector("#roomList");
+const roomSearch = document.querySelector("#roomSearch");
+const selectedRoomTitle = document.querySelector("#selectedRoomTitle");
+const adminMessageList = document.querySelector("#adminMessageList");
+const adminMessageForm = document.querySelector("#adminMessageForm");
+const adminMessageInput = document.querySelector("#adminMessageInput");
+const toast = document.querySelector("#toast");
+
+let rooms = [];
+let selectedRoomId = "";
+let unsubscribeMessages = null;
+
+loginForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await signInWithEmailAndPassword(auth, emailInput.value.trim(), passwordInput.value);
+  } catch (error) {
+    showToast("로그인 정보를 확인해주세요");
+  }
+});
+
+logoutBtn.addEventListener("click", () => signOut(auth));
+roomSearch.addEventListener("input", renderRooms);
+
+adminMessageForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = adminMessageInput.value.trim();
+  if (!text || !selectedRoomId) return;
+
+  adminMessageInput.value = "";
+  await addDoc(collection(db, "rooms", selectedRoomId, "messages"), {
+    text,
+    nickname: ADMIN_DISPLAY_NAME,
+    role: "admin",
+    uid: auth.currentUser.uid,
+    createdAt: serverTimestamp()
+  });
+
+  await updateDoc(doc(db, "rooms", selectedRoomId), {
+    lastMessage: text,
+    lastMessageAt: serverTimestamp(),
+    lastSenderRole: "admin",
+    updatedAt: serverTimestamp()
+  });
+});
+
+onAuthStateChanged(auth, async (user) => {
+  if (!user) {
+    loginPanel.classList.remove("hidden");
+    adminPanel.classList.add("hidden");
+    return;
+  }
+
+  const adminDoc = await getDoc(doc(db, "admins", user.uid));
+  if (!adminDoc.exists()) {
+    showToast("관리자 권한이 없습니다");
+    await signOut(auth);
+    return;
+  }
+
+  loginPanel.classList.add("hidden");
+  adminPanel.classList.remove("hidden");
+  listenRooms();
+});
+
+function listenRooms() {
+  const q = query(collection(db, "rooms"), orderBy("lastMessageAt", "desc"), limit(300));
+  onSnapshot(q, (snapshot) => {
+    rooms = snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
+    renderRooms();
+  });
+}
+
+function renderRooms() {
+  const keyword = roomSearch.value.trim().toLowerCase();
+  const filtered = rooms.filter((room) => {
+    const haystack = `${room.id} ${room.participantName || ""} ${room.lastMessage || ""}`.toLowerCase();
+    return haystack.includes(keyword);
+  });
+
+  roomList.innerHTML = "";
+  filtered.forEach((room) => {
+    const item = document.createElement("button");
+    item.className = `room-item ${room.id === selectedRoomId ? "active" : ""}`;
+    item.type = "button";
+    item.innerHTML = `
+      <div>
+        <strong>${escapeHtml(room.participantName || room.id)}</strong>
+        <p>${escapeHtml(room.lastMessage || "아직 메시지가 없습니다")}</p>
+      </div>
+      ${room.adminUnread ? `<span class="badge">${room.adminUnread}</span>` : ""}
+    `;
+    item.addEventListener("click", () => openRoom(room.id, room.participantName));
+    roomList.appendChild(item);
+  });
+}
+
+async function openRoom(roomId, participantName) {
+  selectedRoomId = roomId;
+  selectedRoomTitle.textContent = `${participantName || "참여자"} · ${roomId}`;
+  adminMessageForm.classList.remove("disabled");
+  adminMessageInput.disabled = false;
+  adminMessageForm.querySelector("button").disabled = false;
+  renderRooms();
+
+  await updateDoc(doc(db, "rooms", roomId), { adminUnread: 0, adminLastReadAt: serverTimestamp() });
+
+  if (unsubscribeMessages) unsubscribeMessages();
+  const q = query(collection(db, "rooms", roomId, "messages"), orderBy("createdAt", "asc"), limit(300));
+  unsubscribeMessages = onSnapshot(q, (snapshot) => {
+    adminMessageList.classList.remove("empty-state");
+    adminMessageList.innerHTML = "";
+    snapshot.forEach((docSnap) => {
+      const message = docSnap.data();
+      adminMessageList.appendChild(renderMessage(message, message.role === "admin"));
+    });
+    adminMessageList.scrollTop = adminMessageList.scrollHeight;
+  });
+}
+
+function renderMessage(message, mine) {
+  const item = document.createElement("article");
+  item.className = `message ${mine ? "mine" : "theirs"}`;
+  item.innerHTML = `
+    <p class="message-name">${escapeHtml(message.nickname || "익명")}</p>
+    <div class="bubble">${escapeHtml(message.text || "")}</div>
+  `;
+  return item;
+}
+
+function showToast(text) {
+  toast.textContent = text;
+  toast.classList.add("show");
+  setTimeout(() => toast.classList.remove("show"), 1800);
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.4/firebase-app.js";
+import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.4/firebase-auth.js";
+import {
+  getFirestore,
+  collection,
+  doc,
+  addDoc,
+  setDoc,
+  updateDoc,
+  query,
+  orderBy,
+  limit,
+  onSnapshot,
+  serverTimestamp,
+  increment
+} from "https://www.gstatic.com/firebasejs/10.12.4/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const params = new URLSearchParams(location.search);
+let roomId = params.get("room");
+
+if (!roomId) {
+  roomId = makeRoomId();
+  params.set("room", roomId);
+  history.replaceState(null, "", `${location.pathname}?${params.toString()}`);
+}
+
+if (!/^[A-Za-z0-9_-]{6,32}$/.test(roomId)) {
+  document.body.innerHTML = "<main class='app-shell'><section class='login-card'><h1>잘못된 방 코드입니다.</h1></section></main>";
+  throw new Error("Invalid room id");
+}
+
+const roomCode = document.querySelector("#roomCode");
+const roomTitle = document.querySelector("#roomTitle");
+const messageList = document.querySelector("#messageList");
+const messageForm = document.querySelector("#messageForm");
+const messageInput = document.querySelector("#messageInput");
+const copyLinkBtn = document.querySelector("#copyLinkBtn");
+const nicknameDialog = document.querySelector("#nicknameDialog");
+const nicknameForm = document.querySelector("#nicknameForm");
+const nicknameInput = document.querySelector("#nicknameInput");
+const toast = document.querySelector("#toast");
+
+roomCode.textContent = roomId;
+roomTitle.textContent = `상담방 ${roomId}`;
+
+let currentUser = null;
+let nickname = localStorage.getItem(`miniTalkNickname:${roomId}`) || "";
+
+copyLinkBtn.addEventListener("click", async () => {
+  await navigator.clipboard.writeText(location.href);
+  showToast("초대 링크를 복사했어요");
+});
+
+nicknameForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  nickname = nicknameInput.value.trim();
+  if (!nickname) return;
+  localStorage.setItem(`miniTalkNickname:${roomId}`, nickname);
+  nicknameDialog.close();
+  if (currentUser) await registerRoomMember(currentUser.uid);
+});
+
+messageForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = messageInput.value.trim();
+  if (!text || !currentUser || !nickname) return;
+
+  messageInput.value = "";
+  await addDoc(collection(db, "rooms", roomId, "messages"), {
+    text,
+    nickname,
+    role: "participant",
+    uid: currentUser.uid,
+    createdAt: serverTimestamp()
+  });
+
+  await updateDoc(doc(db, "rooms", roomId), {
+    lastMessage: text,
+    lastMessageAt: serverTimestamp(),
+    lastSenderRole: "participant",
+    adminUnread: increment(1),
+    updatedAt: serverTimestamp()
+  });
+});
+
+signInAnonymously(auth).catch((error) => showToast(error.message));
+
+onAuthStateChanged(auth, async (user) => {
+  if (!user) return;
+  currentUser = user;
+
+  if (!nickname) {
+    nicknameDialog.showModal();
+  } else {
+    await registerRoomMember(user.uid);
+  }
+
+  listenMessages();
+});
+
+async function registerRoomMember(uid) {
+  await setDoc(doc(db, "rooms", roomId), {
+    roomId,
+    participantName: nickname,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    adminUnread: 0
+  }, { merge: true });
+
+  await setDoc(doc(db, "rooms", roomId, "members", uid), {
+    uid,
+    nickname,
+    role: "participant",
+    joinedAt: serverTimestamp(),
+    lastSeenAt: serverTimestamp()
+  }, { merge: true });
+}
+
+function listenMessages() {
+  const q = query(
+    collection(db, "rooms", roomId, "messages"),
+    orderBy("createdAt", "asc"),
+    limit(200)
+  );
+
+  onSnapshot(q, (snapshot) => {
+    messageList.innerHTML = "";
+    snapshot.forEach((docSnap) => {
+      const message = docSnap.data();
+      messageList.appendChild(renderMessage(message, message.uid === currentUser?.uid));
+    });
+    messageList.scrollTop = messageList.scrollHeight;
+  });
+}
+
+function renderMessage(message, mine) {
+  const item = document.createElement("article");
+  item.className = `message ${mine ? "mine" : "theirs"}`;
+  item.innerHTML = `
+    <p class="message-name">${escapeHtml(message.nickname || "익명")}</p>
+    <div class="bubble">${escapeHtml(message.text || "")}</div>
+  `;
+  return item;
+}
+
+function makeRoomId() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function showToast(text) {
+  toast.textContent = text;
+  toast.classList.add("show");
+  setTimeout(() => toast.classList.remove("show"), 1800);
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+// Firebase Console > Project settings > Your apps > Web app 에서 복사한 값을 넣으세요.
+export const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId: "YOUR_APP_ID"
+};
+
+export const ADMIN_DISPLAY_NAME = "관리자";
